@@ -1,0 +1,11 @@
+{
+  "version": "1",
+  "model_name": "user.Laren-Cheapest",
+  "recipe": "collection.router",
+  "components": ["user.Qwen3.5-9B-Local", "user.Qwen3.5-2B-Local", "user.Kimi-K3-Cloud"],
+  "routing": {
+    "candidates": ["user.Qwen3.5-9B-Local", "user.Qwen3.5-2B-Local", "user.Kimi-K3-Cloud"],
+    "default_model": "user.Qwen3.5-9B-Local",
+    "router": { "type": "cost_select" }
+  }
+}

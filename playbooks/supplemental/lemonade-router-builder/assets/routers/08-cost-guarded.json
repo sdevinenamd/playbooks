@@ -1,0 +1,61 @@
+{
+  "version": "1",
+  "model_name": "user.Laren-Cost-Guarded",
+  "recipe": "collection.router",
+  "components": ["user.Qwen3.5-9B-Local", "user.Qwen3.5-2B-Local", "user.Kimi-K3-Cloud", "d3-lite-FLM"],
+  "routing": {
+    "candidates": ["user.Qwen3.5-9B-Local", "user.Qwen3.5-2B-Local", "user.Kimi-K3-Cloud"],
+    "default_model": "user.Qwen3.5-9B-Local",
+    "classifiers": [
+      {
+        "id": "pii-judge",
+        "type": "systemone",
+        "model": "d3-lite-FLM",
+        "question": {
+          "type": "noul",
+          "instructions": "Does this text contain personal information about a specific, named person, such as their salary, compensation, equity, email, SSN, bank details, health or performance?"
+        },
+        "on_truncation": "fail",
+        "on_error": "match_true"
+      },
+      {
+        "id": "difficulty",
+        "type": "systemone",
+        "model": "d3-lite-FLM",
+        "question": {
+          "type": "score",
+          "instructions": "How much multi-step reasoning, analysis or code does a good answer to this request need?",
+          "criteria": ["one-line lookup", "short explanation", "multi-step analysis or code"]
+        },
+        "on_error": "match_false"
+      },
+      { "id": "cheapest", "type": "cost", "labels": ["user.Qwen3.5-2B-Local", "user.Kimi-K3-Cloud"] }
+    ],
+    "rules": [
+      {
+        "id": "pii-stays-local",
+        "match": { "classifier": "pii-judge", "label": "true", "min_score": 0.5 },
+        "route_to": "user.Qwen3.5-9B-Local",
+        "outputs": { "reason": "pii" }
+      },
+      {
+        "id": "hard-goes-to-cloud",
+        "match": { "classifier": "difficulty", "label": "multi-step analysis or code", "min_score": 0.3 },
+        "route_to": "user.Kimi-K3-Cloud",
+        "outputs": { "reason": "needs-frontier-reasoning" }
+      },
+      {
+        "id": "cheapest-local",
+        "match": { "classifier": "cheapest", "label": "user.Qwen3.5-2B-Local", "min_score": 1.0 },
+        "route_to": "user.Qwen3.5-2B-Local",
+        "outputs": { "reason": "cheapest" }
+      },
+      {
+        "id": "cheapest-cloud",
+        "match": { "classifier": "cheapest", "label": "user.Kimi-K3-Cloud", "min_score": 1.0 },
+        "route_to": "user.Kimi-K3-Cloud",
+        "outputs": { "reason": "cheapest" }
+      }
+    ]
+  }
+}

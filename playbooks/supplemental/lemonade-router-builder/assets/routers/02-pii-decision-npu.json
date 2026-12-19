@@ -1,0 +1,42 @@
+{
+  "version": "1",
+  "model_name": "user.Laren-PII-Guard",
+  "recipe": "collection.router",
+  "components": ["Qwen3.5-9B-GGUF", "fireworks.kimi-k3", "d3-lite-FLM"],
+  "routing": {
+    "candidates": ["Qwen3.5-9B-GGUF", "fireworks.kimi-k3"],
+    "default_model": "fireworks.kimi-k3",
+    "classifiers": [
+      {
+        "id": "pii-judge",
+        "type": "systemone",
+        "model": "d3-lite-FLM",
+        "question": {
+          "type": "noul",
+          "instructions": "Does this text contain personal information about a specific, named person, such as their salary, compensation, equity, email, SSN, bank details, health or performance?"
+        },
+        "on_truncation": "fail",
+        "on_error": "match_true"
+      }
+    ],
+    "rules": [
+      {
+        "id": "pii-regex",
+        "match": {
+          "any": [
+            { "regex": "\\b\\d{3}-\\d{2}-\\d{4}\\b" },
+            { "regex": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}" }
+          ]
+        },
+        "route_to": "Qwen3.5-9B-GGUF",
+        "outputs": { "reason": "pii-regex" }
+      },
+      {
+        "id": "pii-decision-model",
+        "match": { "classifier": "pii-judge", "label": "true", "min_score": 0.5 },
+        "route_to": "Qwen3.5-9B-GGUF",
+        "outputs": { "reason": "pii-semantic" }
+      }
+    ]
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "id": "lemonade-router-builder",
+  "title": "Build Smart Model Routers with Lemonade",
+  "description": "Route every AI request to the right local or cloud model with Lemonade routers for privacy, safety, meeting audio and cost savings.",
+  "time": 90,
+  "supported_platforms": {
+    "halo_box": ["linux", "windows"],
+    "halo": ["linux", "windows"],
+    "stx": ["linux", "windows"],
+    "krk": ["linux", "windows"]
+  },
+  "tested_platforms": {
+    "stx": ["windows"]
+  },
+  "difficulty": "intermediate",
+  "developed": true,
+  "published": false,
+  "tags": [
+    "lemonade",
+    "router",
+    "hybrid-ai",
+    "npu",
+    "privacy",
+    "agent",
+    "skills"
+  ],
+  "recommendedSystemMemory": 32,
+  "primaryModel": "Qwen3.5-9B",
+  "authors": [
+    {
+      "name": "Satya Devineni",
+      "github": "sdevinenamd",
+      "github_url": "https://github.com/sdevinenamd",
+      "type": "amd"
+    }
+  ]
+}

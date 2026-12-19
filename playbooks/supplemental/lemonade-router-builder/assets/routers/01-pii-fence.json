@@ -1,0 +1,25 @@
+{
+  "version": "1",
+  "model_name": "user.Laren-PII-Fence",
+  "recipe": "collection.router",
+  "components": ["Qwen3.5-9B-GGUF", "fireworks.kimi-k3"],
+  "routing": {
+    "candidates": ["Qwen3.5-9B-GGUF", "fireworks.kimi-k3"],
+    "default_model": "fireworks.kimi-k3",
+    "rules": [
+      {
+        "id": "pii-stays-local",
+        "match": {
+          "any": [
+            { "regex": "\\b\\d{3}-\\d{2}-\\d{4}\\b" },
+            { "regex": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}" },
+            { "regex": "\\$\\s?\\d[\\d,]*(\\.\\d+)?\\s?[KkMm]?\\b" },
+            { "keywords_any": ["salary", "ssn", "social security", "bank account", "date of birth", "equity grant"] }
+          ]
+        },
+        "route_to": "Qwen3.5-9B-GGUF",
+        "outputs": { "reason": "pii-detected", "data_class": "sensitive" }
+      }
+    ]
+  }
+}

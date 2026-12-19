@@ -1,0 +1,9 @@
+{
+  "model_name": "user.vllm-d3-lite-GGUF",
+  "recipe": "llamacpp",
+  "checkpoints": {
+    "main": "ggml-org/vllm-d3-lite-GGUF:vllm-d3-lite-Q8_0.gguf",
+    "mmproj": "ggml-org/vllm-d3-lite-GGUF:mmproj-vllm-d3-lite-Q8_0.gguf"
+  },
+  "labels": ["classification", "systemone"]
+}

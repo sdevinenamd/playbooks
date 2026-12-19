@@ -1,0 +1,68 @@
+{
+  "version": "1",
+  "model_name": "user.Laren-Topic-Router",
+  "recipe": "collection.router",
+  "components": ["Qwen3.5-9B-GGUF", "fireworks.kimi-k3", "nomic-embed-text-v2-moe-GGUF"],
+  "routing": {
+    "candidates": ["Qwen3.5-9B-GGUF", "fireworks.kimi-k3"],
+    "default_model": "Qwen3.5-9B-GGUF",
+    "classifiers": [
+      {
+        "id": "department",
+        "type": "semantic_similarity",
+        "model": "nomic-embed-text-v2-moe-GGUF",
+        "reference_phrases": {
+          "benefits-lookup": [
+            "how many PTO days do I get per year",
+            "when does my 401k match vest",
+            "does our health plan cover therapy sessions",
+            "what is the parental leave policy",
+            "can I add my partner to dental insurance mid-year"
+          ],
+          "finance-modeling": [
+            "model our runway if we hire five more engineers next quarter",
+            "build a cap table waterfall for a 40 million dollar exit",
+            "run a sensitivity analysis on burn rate assumptions",
+            "forecast revenue with a cohort retention model",
+            "what retention intervention gives the best ROI based on history"
+          ],
+          "legal-research": [
+            "are non-compete clauses enforceable in California",
+            "what GDPR obligations apply to us as an AI vendor",
+            "what does SOC 2 Type II require before enterprise sales",
+            "can we require offshore contractors to assign their IP",
+            "review this NDA for unusual indemnification terms"
+          ],
+          "engineering": [
+            "write a Python function that parses this CSV",
+            "debug this stack trace from our API server",
+            "refactor this module to remove the N+1 query",
+            "design a retry decorator with exponential backoff",
+            "why does this unit test fail intermittently"
+          ]
+        },
+        "on_error": "match_false"
+      }
+    ],
+    "rules": [
+      {
+        "id": "benefits-stay-local",
+        "match": { "classifier": "department", "label": "benefits-lookup", "min_score": 0.25 },
+        "route_to": "Qwen3.5-9B-GGUF",
+        "outputs": { "department": "benefits", "tier": "local-rag" }
+      },
+      {
+        "id": "deep-work-to-cloud",
+        "match": {
+          "any": [
+            { "classifier": "department", "label": "finance-modeling", "min_score": 0.25 },
+            { "classifier": "department", "label": "legal-research", "min_score": 0.25 },
+            { "classifier": "department", "label": "engineering", "min_score": 0.25 }
+          ]
+        },
+        "route_to": "fireworks.kimi-k3",
+        "outputs": { "tier": "cloud-reasoning" }
+      }
+    ]
+  }
+}

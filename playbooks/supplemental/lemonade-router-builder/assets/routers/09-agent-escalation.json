@@ -1,0 +1,24 @@
+{
+  "version": "1",
+  "model_name": "user.Laren-Agent-Escalation",
+  "recipe": "collection.router",
+  "components": ["Qwen3.5-9B-GGUF", "fireworks.kimi-k3"],
+  "routing": {
+    "candidates": ["Qwen3.5-9B-GGUF", "fireworks.kimi-k3"],
+    "default_model": "Qwen3.5-9B-GGUF",
+    "rules": [
+      {
+        "id": "escalate-long-or-stuck",
+        "match": {
+          "any": [
+            { "min_turns": 8 },
+            { "metadata": { "key": "tool_error_streak", "gte": 2 } },
+            { "metadata": { "key": "escalate", "equals": "true" } }
+          ]
+        },
+        "route_to": "fireworks.kimi-k3",
+        "outputs": { "reason": "long-or-stalled-conversation" }
+      }
+    ]
+  }
+}

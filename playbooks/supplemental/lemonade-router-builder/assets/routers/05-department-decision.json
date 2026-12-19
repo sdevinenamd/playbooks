@@ -1,0 +1,44 @@
+{
+  "version": "1",
+  "model_name": "user.Laren-Department-Router",
+  "recipe": "collection.router",
+  "components": ["Qwen3.5-9B-GGUF", "fireworks.kimi-k3", "d3-lite-FLM"],
+  "routing": {
+    "candidates": ["Qwen3.5-9B-GGUF", "fireworks.kimi-k3"],
+    "default_model": "Qwen3.5-9B-GGUF",
+    "classifiers": [
+      {
+        "id": "department",
+        "type": "systemone",
+        "model": "d3-lite-FLM",
+        "question": {
+          "type": "choice",
+          "instructions": "Which team at our startup should handle this request?",
+          "criteria": [
+            { "benefits": "employee benefits, perks, PTO, insurance, HR policy questions" },
+            { "finance": "financial modeling, forecasting, valuation, fundraising, investor math" },
+            { "legal": "laws, regulations, contracts, compliance, IP ownership" },
+            { "engineering": "writing, debugging or designing software and infrastructure" },
+            { "general": "greetings, small talk, translation, simple everyday tasks" }
+          ]
+        },
+        "default_label": "general",
+        "on_error": "match_false"
+      }
+    ],
+    "rules": [
+      {
+        "id": "deep-work-to-cloud",
+        "match": {
+          "any": [
+            { "classifier": "department", "label": "finance", "min_score": 0.5 },
+            { "classifier": "department", "label": "legal", "min_score": 0.5 },
+            { "classifier": "department", "label": "engineering", "min_score": 0.5 }
+          ]
+        },
+        "route_to": "fireworks.kimi-k3",
+        "outputs": { "tier": "cloud-reasoning" }
+      }
+    ]
+  }
+}
