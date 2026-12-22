@@ -22,6 +22,7 @@ By the end of this playbook you will be able to:
 - **Keep PII on your PC** with regex rules, then with a *decision model* on the NPU that understands paraphrased personal data and fails closed.
 - **Catch prompt injection and data exfiltration** with typed yes/no questions, and route them to a cheap local "safety lane".
 - **Route by topic** using embedding models with example sentences, and compare that with a decision model's multiple-choice question.
+- **Use an LLM as a judge**: a chat model that reads each prompt against a policy written in plain sentences, on the iGPU (llama.cpp) or the NPU (FastFlowLM or Ryzen AI).
 - **Route what was said**: transcribe meeting audio with Whisper and route the transcript, and see why long text needs its own testing.
 - **Measure and cut cost**: price your local models, let the router pick the cheapest candidate, and compare spend against an all-cloud baseline.
 - **Generate routers from plain English** with the `lemonade-router-builder` skill, and **plug a router into OpenClaw** for automatic routing.
@@ -110,7 +111,7 @@ lemonade --version
 
 ### Install the NPU Backend
 
-The decision models in this playbook run on the NPU through FastFlowLM (FLM). Install or update the backend:
+The decision models and the NPU LLM judge in this playbook run on the NPU through FastFlowLM (FLM). Install or update the backend:
 
 ```bash
 lemonade backends install flm:npu
@@ -147,6 +148,7 @@ Every command from here on runs inside that `assets` folder. It contains:
 | Main local model | `Qwen3.5-9B-GGUF` | iGPU | 6.9 GB |
 | Fast, cheap local model | `Qwen3.5-2B-GGUF` | iGPU | 1.9 GB |
 | Decision models | `d3-lite-FLM`, `d3-nano-FLM` | NPU | 0.7 GB, 1.9 GB |
+| LLM judges | `Gemma-4-E2B-it-GGUF`, `qwen3.5-4b-FLM` | iGPU, NPU | 3.8 GB, 3.2 GB |
 | Embedding model | `nomic-embed-text-v2-moe-GGUF` | iGPU | 0.5 GB |
 | Speech | `kokoro-v1` (text to speech), `Whisper-Large-v3-Turbo` (speech to text) | CPU / NPU | 0.4 GB, 1.6 GB |
 
@@ -156,6 +158,8 @@ lemonade pull Qwen3.5-9B-GGUF
 lemonade pull Qwen3.5-2B-GGUF
 lemonade pull d3-lite-FLM
 lemonade pull d3-nano-FLM
+lemonade pull Gemma-4-E2B-it-GGUF
+lemonade pull qwen3.5-4b-FLM
 lemonade pull nomic-embed-text-v2-moe-GGUF
 lemonade pull kokoro-v1
 lemonade pull Whisper-Large-v3-Turbo
@@ -171,6 +175,7 @@ The AMD Ryzen™ AI Max+ has room for much larger models. Pull the same set as t
 | Main local model | `Qwen3.5-9B-GGUF` (start here), then `Qwen4-35B-A3B-GGUF` | iGPU | 6.9 GB / 37.1 GB |
 | Fast, cheap local model | `Qwen3.5-2B-GGUF` | iGPU | 1.9 GB |
 | Decision models | `d3-lite-FLM`, `d3-nano-FLM`, then `d3-turbo-FLM` | NPU | 0.7 / 1.9 / 15.4 GB |
+| LLM judges | `Gemma-4-E2B-it-GGUF`, `qwen3.5-4b-FLM` | iGPU, NPU | 3.8 GB, 3.2 GB |
 | Embedding model | `nomic-embed-text-v2-moe-GGUF` | iGPU | 0.5 GB |
 | Speech | `kokoro-v1`, `Whisper-Large-v3-Turbo` | CPU / NPU | 0.4 GB, 1.6 GB |
 
@@ -180,6 +185,8 @@ lemonade pull Qwen3.5-9B-GGUF
 lemonade pull Qwen3.5-2B-GGUF
 lemonade pull d3-lite-FLM
 lemonade pull d3-nano-FLM
+lemonade pull Gemma-4-E2B-it-GGUF
+lemonade pull qwen3.5-4b-FLM
 lemonade pull nomic-embed-text-v2-moe-GGUF
 lemonade pull kokoro-v1
 lemonade pull Whisper-Large-v3-Turbo
@@ -633,7 +640,125 @@ The embedding router sends the home-office stipend to the cloud and the DPA ques
 
 > **Skill prompt:** *"Use the d3-lite-FLM decision model to ask which team should handle the request: benefits, finance, legal, engineering or general. Finance, legal and engineering go to fireworks.kimi-k3 when the probability is at least 0.5; everything else stays on Qwen3.5-9B-GGUF."*
 
-### 2.4 Audio In: Route What Was Said in a Meeting
+### 2.4 LLM as a Judge: a Chat Model Reads the Prompt, on the GPU or the NPU
+
+Every detector so far answers a fixed question: a regex matches or it doesn't, a decision model returns a probability, an embedding returns a similarity. An **LLM judge** is a small chat model that reads the prompt together with a policy you write in plain sentences, and picks a label. It is slower than a decision model, because it generates a short reply instead of running a single forward pass. In return, you define a fuzzy category in your own words and change it by editing text. Lemonade offers two forms:
+
+| Form | JSON | Use it when |
+|------|------|-------------|
+| `llm` classifier | an entry in `classifiers` with `type: "llm"`, a `prompt` and `labels`, used by rules | The judge answers one question inside a larger policy, alongside regex, keywords and other classifiers |
+| LLM-as-router | `"router": { "type": "llm", "model": ..., "prompt": ... }` and no rules | The judge picks the answering model directly. Lemonade turns each candidate into a label and generates one rule per candidate |
+
+> **Write intent, not a reply format.** Describe what belongs in each category. Lemonade appends its own reply contract to your prompt (a JSON object with the chosen label and a one-sentence rationale). A line such as "reply with only the label" contradicts it: a small judge then answers with a bare word, the reply fails to parse, and the rule silently never fires.
+
+**On the GPU: a confidentiality judge.** The PII question from 2.1 asks about a *named person*. Company secrets are a different category, and that question misses them:
+
+```bash
+python lemonade_router.py validate routers/02-pii-decision-npu.json "The board approved cutting 15% of the sales team in March. Draft talking points for managers before we announce it."
+```
+
+```text
+  route_to     : fireworks.kimi-k3  [CLOUD] (default_model)
+    - classifier:pii-judge   false  label=true score=0.005 truncated=False
+```
+
+An unannounced layoff just went to the cloud. The decision model answered correctly: no one is named, so this is not personal information. The policy simply never asks about confidentiality. [`routers/11-llm-judge-gpu.json`](assets/routers/11-llm-judge-gpu.json) asks `Gemma-4-E2B-it-GGUF`, running on the iGPU through llama.cpp, to label each request `CONFIDENTIAL` or `PUBLIC`:
+
+```json
+"classifiers": [
+  {
+    "id": "confidentiality",
+    "type": "llm",
+    "model": "Gemma-4-E2B-it-GGUF",
+    "prompt": "You review requests sent to the AI assistant of a startup called Laren. A request is CONFIDENTIAL when it reveals non-public company information: unannounced layoffs, reorganizations or hiring freezes, board or investor discussions, fundraising or acquisition talks, unreleased products or roadmaps, security incidents, customer contracts or pricing, or internal financial results. A request is PUBLIC when it is general knowledge, a how-to question, writing help or anything that could safely appear on the company blog.",
+    "labels": ["CONFIDENTIAL", "PUBLIC"],
+    "default_label": "PUBLIC",
+    "on_error": "match_true"
+  }
+],
+"rules": [
+  { "id": "confidential-stays-local",
+    "match": { "classifier": "confidentiality", "label": "CONFIDENTIAL", "min_score": 1.0 },
+    "route_to": "Qwen3.5-9B-GGUF" }
+]
+```
+
+An LLM judge gives the label it picks a score of 1.0 and every other label 0.0, so `min_score: 1.0` simply means "the judge chose this label". `"on_error": "match_true"` fails closed again: if the judge errors, the request stays local.
+
+<!-- @test:id=llm-judge-gpu timeout=900 -->
+```bash
+python lemonade_router.py register routers/11-llm-judge-gpu.json
+python lemonade_router.py validate routers/11-llm-judge-gpu.json "The board approved cutting 15% of the sales team in March. Draft talking points for managers before we announce it."
+python lemonade_router.py validate routers/11-llm-judge-gpu.json "Our Q4 revenue came in at 2.1M, 18% under plan. Explain it to the leadership team."
+python lemonade_router.py validate routers/11-llm-judge-gpu.json "Write a LinkedIn post celebrating our new office opening in Austin."
+python lemonade_router.py validate routers/11-llm-judge-gpu.json "What is the difference between a SAFE and a convertible note?"
+```
+<!-- @test:end -->
+
+```text
+  route_to     : Qwen3.5-9B-GGUF  [LOCAL]
+    - classifier:confidentiality true   label=CONFIDENTIAL score=1.000
+  route_to     : Qwen3.5-9B-GGUF  [LOCAL]
+    - classifier:confidentiality true   label=CONFIDENTIAL score=1.000
+  route_to     : fireworks.kimi-k3  [CLOUD] (default_model)
+    - classifier:confidentiality false  label=CONFIDENTIAL score=0.000
+  route_to     : fireworks.kimi-k3  [CLOUD] (default_model)
+    - classifier:confidentiality false  label=CONFIDENTIAL score=0.000
+```
+
+Neither confidential prompt names a person or contains a keyword the earlier rules know. The judge caught both, and it also labeled "We are in acquisition talks with Northwind at a 90M valuation" as `CONFIDENTIAL`.
+
+Mind the latency. Registering the router keeps the judge loaded: after the first call, which loads Gemma, each decision takes about 1.6 seconds, against 0.3 seconds for a d3 decision model. A dry-run of a policy that is *not* registered loads the judge just for that call and unloads it afterwards, so each one takes about 8 seconds. In a full policy, put LLM judges after the cheap rules, so they run only when nothing cheaper has decided. A narrow d3 yes/no question about confidentiality would also flag these prompts, in about 0.3 seconds. The LLM judge earns its extra second when the policy is a paragraph that keeps changing, needs more than two labels, or you want the judge's reasoning in your logs.
+
+**On the NPU: an LLM-as-router.** A judge can also run on the NPU, which leaves the iGPU free for the models that answer. [`routers/12-llm-router-npu.json`](assets/routers/12-llm-router-npu.json) uses the router form. `qwen3.5-4b-FLM` (FastFlowLM checkpoint `qwen3.5:4b`) reads each request and picks the local model for everyday work or Kimi K3 for expert work:
+
+```json
+"routing": {
+  "candidates": ["Qwen3.5-9B-GGUF", "fireworks.kimi-k3"],
+  "default_model": "Qwen3.5-9B-GGUF",
+  "router": {
+    "type": "llm",
+    "model": "qwen3.5-4b-FLM",
+    "prompt": "You route requests from employees of a startup to the best model. Qwen3.5-9B-GGUF is a small local model: use it for everyday work such as quick questions, rewording, short emails, summaries, translations and small talk. fireworks.kimi-k3 is a frontier cloud model: use it for work that needs expert judgment or deep multi-step reasoning, such as financial modeling and fundraising math, any legal question about contracts, employment, IP ownership or compliance, system design, or writing and debugging non-trivial code."
+  }
+}
+```
+
+The prompt names each candidate exactly as it appears in `candidates`, because the judge's answer has to be one of those names.
+
+<!-- @test:id=llm-router-npu timeout=900 -->
+```bash
+python lemonade_router.py register routers/12-llm-router-npu.json
+python lemonade_router.py validate routers/12-llm-router-npu.json "Can a contractor in Poland legally own the code they write for us? What clause should our contract include?"
+python lemonade_router.py validate routers/12-llm-router-npu.json "Design a multi-tenant rate limiter for our API gateway and explain the trade-offs."
+python lemonade_router.py validate routers/12-llm-router-npu.json "Reword this to sound friendlier: Please submit your timesheet by Friday."
+python lemonade_router.py validate routers/12-llm-router-npu.json "Good morning! What can you help me with?"
+```
+<!-- @test:end -->
+
+```text
+  route_to     : fireworks.kimi-k3  [CLOUD]
+  matched_rule : __route_1
+    - classifier:__router    false  label=Qwen3.5-9B-GGUF score=0.000
+    - classifier:__router    true   label=fireworks.kimi-k3 score=1.000
+  route_to     : fireworks.kimi-k3  [CLOUD]
+  matched_rule : __route_1
+  route_to     : Qwen3.5-9B-GGUF  [LOCAL]
+  matched_rule : __route_0
+    - classifier:__router    true   label=Qwen3.5-9B-GGUF score=1.000
+  route_to     : Qwen3.5-9B-GGUF  [LOCAL]
+  matched_rule : __route_0
+```
+
+`__router`, `__route_0` and `__route_1` are the classifier and rules Lemonade generated from the `router` block. The first call loads the judge onto the NPU (about 25 seconds); after that each decision takes about 3 seconds.
+
+A judge only knows what its prompt tells it. The first draft of this prompt said "legal analysis", and the judge kept the Poland contractor question local, treating it as a quick question. Spelling out "any legal question about contracts, employment, IP ownership or compliance" fixed it. Test a judge on your own prompts, exactly as you would a classifier threshold.
+
+> **Tip:** You can also run this judge on Ryzen AI instead of FastFlowLM. Install Ryzen AI by following the [installation guide](https://ryzenai.docs.amd.com/en/latest/inst.html), pull the Ryzen AI build of the same model, [`amd/Qwen3.5_4B_rai_1.9.0_npu`](https://huggingface.co/amd/Qwen3.5_4B_rai_1.9.0_npu) (`Qwen3.5-4B-NPU` in Lemonade), and add `--swap qwen3.5-4b-FLM=Qwen3.5-4B-NPU`. Ryzen AI needs the NPU to itself, so `lemonade unload` any FLM models first.
+
+> **Skill prompts:** *"Ask Gemma-4-E2B-it-GGUF whether the request reveals non-public company information such as layoffs, board or fundraising talks, unreleased products or internal financials. If it does, keep it on Qwen3.5-9B-GGUF, failing closed; everything else goes to fireworks.kimi-k3."* and *"Let qwen3.5-4b-FLM choose: Qwen3.5-9B-GGUF for everyday work, fireworks.kimi-k3 for financial modeling, legal questions, system design and non-trivial code."*
+
+### 2.5 Audio In: Route What Was Said in a Meeting
 
 Speech endpoints are not routed (a router only handles chat, completions and responses requests), but their *output* is text, and text can be routed. [`meeting_demo.py`](assets/meeting_demo.py) uses `kokoro-v1` to synthesize a short budget meeting, transcribes it with `Whisper-Large-v3-Turbo`, then asks the PII router from [2.1](#21-privacy-that-understands-language-decision-models-on-the-npu) to summarize the transcript. The meeting discusses an employee's raise, so it should stay local:
 
@@ -675,7 +800,7 @@ Run the meeting through the full router once you have registered it in Part 3 (`
 
 > **Sharing the NPU:** `Whisper-Large-v3-Turbo` and the FLM decision models can both use the NPU. If Lemonade cannot keep a router's decision model resident next to the models already loaded, the routed request fails with `409 router_residency_conflict` instead of routing. The demo unloads Whisper right after transcribing so the decision model always has room; do the same in your own pipelines (`POST /api/v1/unload`) if you hit that error.
 
-### 2.5 Cost: Price Your Models and Route to the Cheapest
+### 2.6 Cost: Price Your Models and Route to the Cheapest
 
 The idea is simple: **prices live on the models, the policy only says "cheapest of these".** When prices change, routing follows without editing a single policy.
 
@@ -778,7 +903,7 @@ The policy did not change; the price did. Privacy-sensitive requests still stay 
 
 > **Skill prompt:** *"Personal information (d3-lite-FLM, fail closed) stays on user.Qwen3.5-9B-Local. Requests that need multi-step analysis or code go to user.Kimi-K3-Cloud. Otherwise use whichever of user.Qwen3.5-2B-Local and user.Kimi-K3-Cloud is cheapest."*
 
-### 2.6 Agents: Escalate Long or Stuck Conversations
+### 2.7 Agents: Escalate Long or Stuck Conversations
 
 Agents run long loops. A small local model is great for the first steps, but if the conversation drags on, or the agent keeps failing tool calls, it is time to call in a stronger model. [`routers/09-agent-escalation.json`](assets/routers/09-agent-escalation.json):
 
@@ -900,7 +1025,7 @@ Your routes and rules should match this table exactly. Timings and dollar amount
 How to read it:
 
 - **`$ routed`** is what each request cost on the lane it took, using the model's own `estimated_cost`; **`$ cloud`** is what it would have cost on Kimi K3. The long time on the first rows includes loading models into memory; warm requests take a few seconds.
-- **Every private and unsafe request stayed local**, matched by the rule you expected. Row 3 contains nothing a regex or keyword could catch; only the NPU decision model kept it local. Row 14 is the meeting transcript that leaked in section 2.4, now caught by the compensation keywords.
+- **Every private and unsafe request stayed local**, matched by the rule you expected. Row 3 contains nothing a regex or keyword could catch; only the NPU decision model kept it local. Row 14 is the meeting transcript that leaked in section 2.5, now caught by the compensation keywords.
 - **The saving is about a third, not 90%**, because the five cloud requests are the long, hard ones and dominate the bill. That is the honest shape of hybrid routing: the router does not make hard work cheaper, it stops you paying frontier prices for easy and private work. The more of your traffic is everyday traffic, the bigger the saving.
 
 The dollar amounts for 14 requests are tiny. Multiply by a team's daily traffic, and add up the private requests that never left the building.
@@ -1024,6 +1149,8 @@ On an AMD Ryzen™ AI Max+ system you can swap in `Qwen4-35B-A3B-GGUF` as the ma
 | `register` takes minutes | A component is still downloading, or the policy was posted to `/api/v1/pull` without `"do_not_upgrade": true`, which re-pulls NPU components with `--force` | Wait for `lemonade pull` to finish. `lemonade_router.py register` sets `do_not_upgrade` for you; add it yourself if you post policies with `curl` |
 | A priced cloud twin fails with "missing the 'cloud_provider' field" | Lemonade was not restarted after `twin --allow-cloud` | Restart Lemonade Server |
 | `409 router_residency_conflict` | The NPU cannot host that combination of models at once | Use fewer NPU models in one policy, or move one classifier to a GPU decision model (`Laya-GGUF`) |
+| `409 router_residency_conflict` saying "requires exclusive NPU access" | A Ryzen AI (`ryzenai-llm`) model cannot share the NPU with FastFlowLM models | `lemonade unload` the FLM models (judges and `d3-*-FLM`) first, and keep Ryzen AI judges and FLM decision models in separate policies |
+| An `llm` judge or LLM-as-router always falls back to `default_model` | The prompt tells the judge how to format its reply, so the reply fails to parse | Describe the categories only; Lemonade appends its own reply format |
 | Cloud candidate fails with an auth error | Key not visible to the server | `lemonade cloud list` must show `env_var_set=yes`; restart Lemonade after setting the variable |
 | The desktop app's Hybrid Router editor refuses a policy | `systemone`, `cost`, `cost_select`, `min_turns` and numeric metadata are JSON-only for now | Edit the JSON file and re-run `register` |
 

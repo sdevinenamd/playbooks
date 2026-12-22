@@ -1,0 +1,22 @@
+{
+  "version": "1",
+  "model_name": "user.Laren-NPU-Judge",
+  "recipe": "collection.router",
+  "components": [
+    "Qwen3.5-9B-GGUF",
+    "fireworks.kimi-k3",
+    "qwen3.5-4b-FLM"
+  ],
+  "routing": {
+    "candidates": [
+      "Qwen3.5-9B-GGUF",
+      "fireworks.kimi-k3"
+    ],
+    "default_model": "Qwen3.5-9B-GGUF",
+    "router": {
+      "type": "llm",
+      "model": "qwen3.5-4b-FLM",
+      "prompt": "You route requests from employees of a startup to the best model. Qwen3.5-9B-GGUF is a small local model: use it for everyday work such as quick questions, rewording, short emails, summaries, translations and small talk. fireworks.kimi-k3 is a frontier cloud model: use it for work that needs expert judgment or deep multi-step reasoning, such as financial modeling and fundraising math, any legal question about contracts, employment, IP ownership or compliance, system design, or writing and debugging non-trivial code."
+    }
+  }
+}

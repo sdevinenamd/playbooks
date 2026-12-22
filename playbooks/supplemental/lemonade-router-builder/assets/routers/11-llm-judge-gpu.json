@@ -1,0 +1,29 @@
+{
+  "version": "1",
+  "model_name": "user.Laren-Confidential-Judge",
+  "recipe": "collection.router",
+  "components": ["Qwen3.5-9B-GGUF", "fireworks.kimi-k3", "Gemma-4-E2B-it-GGUF"],
+  "routing": {
+    "candidates": ["Qwen3.5-9B-GGUF", "fireworks.kimi-k3"],
+    "default_model": "fireworks.kimi-k3",
+    "classifiers": [
+      {
+        "id": "confidentiality",
+        "type": "llm",
+        "model": "Gemma-4-E2B-it-GGUF",
+        "prompt": "You review requests sent to the AI assistant of a startup called Laren. A request is CONFIDENTIAL when it reveals non-public company information: unannounced layoffs, reorganizations or hiring freezes, board or investor discussions, fundraising or acquisition talks, unreleased products or roadmaps, security incidents, customer contracts or pricing, or internal financial results. A request is PUBLIC when it is general knowledge, a how-to question, writing help or anything that could safely appear on the company blog.",
+        "labels": ["CONFIDENTIAL", "PUBLIC"],
+        "default_label": "PUBLIC",
+        "on_error": "match_true"
+      }
+    ],
+    "rules": [
+      {
+        "id": "confidential-stays-local",
+        "match": { "classifier": "confidentiality", "label": "CONFIDENTIAL", "min_score": 1.0 },
+        "route_to": "Qwen3.5-9B-GGUF",
+        "outputs": { "reason": "company-confidential" }
+      }
+    ]
+  }
+}
