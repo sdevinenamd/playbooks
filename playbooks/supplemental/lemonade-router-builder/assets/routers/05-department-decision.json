@@ -2,9 +2,9 @@
   "version": "1",
   "model_name": "user.Laren-Department-Router",
   "recipe": "collection.router",
-  "components": ["Qwen3.5-9B-GGUF", "fireworks.kimi-k3", "d3-lite-FLM"],
+  "components": ["Qwen3.5-9B-GGUF", "tokenlab.DeepSeek-V4.1-Flash", "d3-lite-FLM"],
   "routing": {
-    "candidates": ["Qwen3.5-9B-GGUF", "fireworks.kimi-k3"],
+    "candidates": ["Qwen3.5-9B-GGUF", "tokenlab.DeepSeek-V4.1-Flash"],
     "default_model": "Qwen3.5-9B-GGUF",
     "classifiers": [
       {
@@ -36,7 +36,7 @@
             { "classifier": "department", "label": "engineering", "min_score": 0.5 }
           ]
         },
-        "route_to": "fireworks.kimi-k3",
+        "route_to": "tokenlab.DeepSeek-V4.1-Flash",
         "outputs": { "tier": "cloud-reasoning" }
       }
     ]

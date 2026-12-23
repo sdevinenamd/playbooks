@@ -2,9 +2,9 @@
   "version": "1",
   "model_name": "user.Laren-Cost-Guarded",
   "recipe": "collection.router",
-  "components": ["user.Qwen3.5-9B-Local", "user.Qwen3.5-2B-Local", "user.Kimi-K3-Cloud", "d3-lite-FLM"],
+  "components": ["user.Qwen3.5-9B-Local", "user.Qwen3.5-2B-Local", "user.DeepSeek-Flash-Cloud", "d3-lite-FLM"],
   "routing": {
-    "candidates": ["user.Qwen3.5-9B-Local", "user.Qwen3.5-2B-Local", "user.Kimi-K3-Cloud"],
+    "candidates": ["user.Qwen3.5-9B-Local", "user.Qwen3.5-2B-Local", "user.DeepSeek-Flash-Cloud"],
     "default_model": "user.Qwen3.5-9B-Local",
     "classifiers": [
       {
@@ -29,7 +29,7 @@
         },
         "on_error": "match_false"
       },
-      { "id": "cheapest", "type": "cost", "labels": ["user.Qwen3.5-2B-Local", "user.Kimi-K3-Cloud"] }
+      { "id": "cheapest", "type": "cost", "labels": ["user.Qwen3.5-2B-Local", "user.DeepSeek-Flash-Cloud"] }
     ],
     "rules": [
       {
@@ -41,7 +41,7 @@
       {
         "id": "hard-goes-to-cloud",
         "match": { "classifier": "difficulty", "label": "multi-step analysis or code", "min_score": 0.3 },
-        "route_to": "user.Kimi-K3-Cloud",
+        "route_to": "user.DeepSeek-Flash-Cloud",
         "outputs": { "reason": "needs-frontier-reasoning" }
       },
       {
@@ -52,8 +52,8 @@
       },
       {
         "id": "cheapest-cloud",
-        "match": { "classifier": "cheapest", "label": "user.Kimi-K3-Cloud", "min_score": 1.0 },
-        "route_to": "user.Kimi-K3-Cloud",
+        "match": { "classifier": "cheapest", "label": "user.DeepSeek-Flash-Cloud", "min_score": 1.0 },
+        "route_to": "user.DeepSeek-Flash-Cloud",
         "outputs": { "reason": "cheapest" }
       }
     ]
