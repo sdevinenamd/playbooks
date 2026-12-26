@@ -200,9 +200,9 @@ lemonade pull d3-turbo-FLM
 
 ## Connect a Cloud Model: AMD Token Lab
 
-The router's "cloud" lane uses [AMD Token Lab](https://notebooks.amd.com/tokenlab?_gl=1*je9fdh*_gcl_aw*R0NMLjE3OTI1OTM3NjYuRUFJYUlRb2JDaE1Jd0pqb3E2ckxsd01WZ1NSRUNCMW5LQ2pkRUFBWUFTQUFFZ0lhaFBEX0J3RQ..*_gcl_au*Nzc4MjIzOS4xNzk0MzI4Njc2LjE4MDAwMTg1NTQuMTc5ODA1OTg1OC4xNzk4MDU5ODY4*_ga*MjQwNTU3NzcwLjE3NzA2OTYwNzY.*_ga_5KTY6V8M8J*czE3OTgwNTk4NTYkbzMwNSRnMSR0MTc5ODA1OTg5OCRqMTgkbDAkaDA.), an OpenAI-compatible API for leading open models served on AMD Instinct and Radeon GPUs:
+The router's "cloud" lane uses [AMD Token Lab](https://notebooks.amd.com/tokenlab), an OpenAI-compatible API for leading open models served on AMD Instinct and Radeon GPUs:
 
-1. Open [notebooks.amd.com/tokenlab](https://notebooks.amd.com/tokenlab?_gl=1*je9fdh*_gcl_aw*R0NMLjE3OTI1OTM3NjYuRUFJYUlRb2JDaE1Jd0pqb3E2ckxsd01WZ1NSRUNCMW5LQ2pkRUFBWUFTQUFFZ0lhaFBEX0J3RQ..*_gcl_au*Nzc4MjIzOS4xNzk0MzI4Njc2LjE4MDAwMTg1NTQuMTc5ODA1OTg1OC4xNzk4MDU5ODY4*_ga*MjQwNTU3NzcwLjE3NzA2OTYwNzY.*_ga_5KTY6V8M8J*czE3OTgwNTk4NTYkbzMwNSRnMSR0MTc5ODA1OTg5OCRqMTgkbDAkaDA.) and sign in, or sign up, with your AMD AI Developer Program account.
+1. Open [notebooks.amd.com/tokenlab](https://notebooks.amd.com/tokenlab) and sign in, or sign up, with your AMD AI Developer Program account.
 2. Click **Get my API key** and copy the key.
 
 New accounts start with 5 points. Each model uses points per million tokens at the rate shown on its model card, and you can request more points through the AMD AI Developer Program. A key is valid for 30 days; in the last 5 days you can request a one-time 15-day extension. Token Lab allows 30 requests per minute per key.
@@ -230,14 +230,25 @@ lemonade cloud install tokenlab --base-url https://api.tokenlab.amd.com/v1
 
 Confirm Lemonade discovered the Token Lab catalog:
 
+<!-- @os:windows -->
+```powershell
+lemonade cloud list
+lemonade list | findstr tokenlab
+```
+<!-- @os:end -->
+
+<!-- @os:linux -->
 ```bash
 lemonade cloud list
 lemonade list | grep tokenlab
 ```
+<!-- @os:end -->
 
 You should see `env_var_set=yes`, a non-zero `models_discovered` count, and model ids such as `tokenlab.DeepSeek-V4.1-Flash`. Cloud models are named `tokenlab.<model-id>`, and you use them in a router exactly like local ones.
 
-> **Tip:** The Token Lab catalog changes as models are added. If `tokenlab.DeepSeek-V4.1-Flash` is not in your list, pick another strong chat model from `lemonade list | grep tokenlab` and use the `--swap` option shown later to substitute it in every policy.
+> **Note:** The first request to a Token Lab model can take a minute or more while Token Lab starts it, so a slow first answer is not a hang. Later requests are fast.
+
+> **Tip:** The Token Lab catalog changes as models are added. If `tokenlab.DeepSeek-V4.1-Flash` is not in your list, pick another strong chat model from the `tokenlab.` entries in `lemonade list` and use the `--swap` option shown later to substitute it in every policy.
 
 ---
 
@@ -947,7 +958,7 @@ python lemonade_router.py ask user.Laren-Agent-Escalation "Summarize where we ar
 ```
 
 ```text
-validate routers/09-agent-escalation.json  (0.09s)
+validate routers/09-agent-escalation.json  (0.02s)
   prompt       : Try the migration again
   route_to     : tokenlab.DeepSeek-V4.1-Flash  [CLOUD]
   matched_rule : escalate-long-or-stuck
@@ -956,10 +967,11 @@ validate routers/09-agent-escalation.json  (0.09s)
     - min_turns              false
     - metadata               true
 Registered user.Laren-Agent-Escalation (2 candidates). Call it like any other model.
-ask user.Laren-Agent-Escalation  (4.3s, 363 in / 288 out tokens)
+ask user.Laren-Agent-Escalation  (3.2s, 206 in / 81 out tokens)
   header x-lemonade-route: escalate-long-or-stuck
   route_to     : tokenlab.DeepSeek-V4.1-Flash  [CLOUD]
   matched_rule : escalate-long-or-stuck
+  outputs      : {"reason": "long-or-stalled-conversation"}
 ```
 
 `--turns 17` pads the request with earlier user/assistant turns. Run it again with `--turns 2` and the request stays on the default local model (`Qwen3.5-9B-GGUF`, header `x-lemonade-route: default`). Likewise, `--meta tool_error_streak=1` stays local.
