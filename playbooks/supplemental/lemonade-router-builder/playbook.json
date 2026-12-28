@@ -10,7 +10,7 @@
     "krk": ["linux", "windows"]
   },
   "tested_platforms": {
-    "stx": ["windows"]
+    "stx": ["linux", "windows"]
   },
   "difficulty": "intermediate",
   "developed": true,
