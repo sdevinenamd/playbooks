@@ -2,10 +2,10 @@
   "version": "1",
   "model_name": "user.Laren-Confidential-Judge",
   "recipe": "collection.router",
-  "components": ["Qwen3.5-9B-GGUF", "fireworks.kimi-k3", "Gemma-4-E2B-it-GGUF"],
+  "components": ["Qwen3.5-9B-GGUF", "tokenlab.DeepSeek-V4.1-Flash", "Gemma-4-E2B-it-GGUF"],
   "routing": {
-    "candidates": ["Qwen3.5-9B-GGUF", "fireworks.kimi-k3"],
-    "default_model": "fireworks.kimi-k3",
+    "candidates": ["Qwen3.5-9B-GGUF", "tokenlab.DeepSeek-V4.1-Flash"],
+    "default_model": "tokenlab.DeepSeek-V4.1-Flash",
     "classifiers": [
       {
         "id": "confidentiality",

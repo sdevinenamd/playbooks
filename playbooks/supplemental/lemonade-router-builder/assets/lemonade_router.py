@@ -22,6 +22,7 @@ import base64
 import json
 import mimetypes
 import os
+import shlex
 import sys
 import time
 import urllib.error
@@ -39,20 +40,31 @@ if os.environ.get("NO_COLOR"):
 # --------------------------------------------------------------------------- #
 # HTTP helpers
 # --------------------------------------------------------------------------- #
-def call(method, path, body=None, timeout=600):
+# A cloud provider can briefly answer 503 while it starts a model, or 429 when you go over
+# its rate limit; retry those a few times instead of failing a whole suite.
+RETRY_STATUS = (429, 502, 503, 504)
+
+
+def call(method, path, body=None, timeout=600, retries=4):
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(BASE + path, data=data, method=method,
-                                 headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            raw = r.read().decode() or "{}"
-            return json.loads(raw), dict(r.headers)
-    except urllib.error.HTTPError as e:
-        detail = e.read().decode(errors="replace")
-        sys.exit(f"{RED}HTTP {e.code} from {path}:{RESET} {detail[:800]}")
-    except urllib.error.URLError as e:
-        sys.exit(f"{RED}Cannot reach Lemonade at {BASE}: {e.reason}{RESET}\n"
-                 "Is the server running? Try: lemonade status")
+    for attempt in range(retries + 1):
+        req = urllib.request.Request(BASE + path, data=data, method=method,
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                raw = r.read().decode() or "{}"
+                return json.loads(raw), dict(r.headers)
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode(errors="replace")
+            if e.code in RETRY_STATUS and attempt < retries:
+                wait = 2 ** (attempt + 1)
+                print(f"{DIM}  HTTP {e.code} from {path}, retrying in {wait}s{RESET}", file=sys.stderr)
+                time.sleep(wait)
+                continue
+            sys.exit(f"{RED}HTTP {e.code} from {path}:{RESET} {detail[:800]}")
+        except urllib.error.URLError as e:
+            sys.exit(f"{RED}Cannot reach Lemonade at {BASE}: {e.reason}{RESET}\n"
+                     "Is the server running? Try: lemonade status")
 
 
 def load_policy(path, swaps):
@@ -161,7 +173,7 @@ def cmd_register(a):
 
 
 def chat(model, prompt, image=None, meta=None, turns=1, max_tokens=512,
-         system=None, tools=False):
+         system=None, tools=False, think=False):
     content = prompt if not image else [image_part(image), {"type": "text", "text": prompt}]
     messages = []
     if system:
@@ -173,6 +185,10 @@ def chat(model, prompt, image=None, meta=None, turns=1, max_tokens=512,
     messages.append({"role": "user", "content": content})
     body = {"model": model, "messages": messages, "max_tokens": max_tokens,
             "route_trace": True, "stream": False}
+    if not think:
+        # Reasoning models (Qwen3.5) otherwise spend the whole token budget thinking.
+        # Lemonade translates this for every backend, local or cloud.
+        body["enable_thinking"] = False
     if meta:
         body["metadata"] = meta
     if tools:
@@ -194,7 +210,7 @@ def answer_text(resp):
 
 def cmd_ask(a):
     resp, headers, dt = chat(a.model, a.prompt, a.image, parse_meta(a.meta), a.turns,
-                             a.max_tokens, tools=a.tools)
+                             a.max_tokens, tools=a.tools, think=a.think)
     d = resp.get("x_lemonade_route", {})
     usage = resp.get("usage", {})
     print(f"{CYAN}ask{RESET} {a.model}  ({dt:.1f}s, "
@@ -231,7 +247,8 @@ def cmd_suite(a):
         if img and not os.path.isabs(img):
             img = os.path.join(os.path.dirname(os.path.abspath(a.suite)), img)
         resp, _, dt = chat(a.model, case["prompt"], img, case.get("metadata"),
-                           case.get("turns", 1), a.max_tokens, tools=case.get("tools", False))
+                           case.get("turns", 1), a.max_tokens, tools=case.get("tools", False),
+                           think=a.think)
         d = resp.get("x_lemonade_route", {})
         route = d.get("route_to", "?")
         u = resp.get("usage", {})
@@ -286,8 +303,12 @@ def add_cloud_provider(name, provider, override):
     """/v1/pull does not store cloud_provider on user cloud entries (Lemonade 2026.51), so a
     priced cloud twin cannot be loaded until the field is added to user_models.json."""
     bare = name[len("user."):] if name.startswith("user.") else name
+    unreadable = []
     for d in config_dirs(override):
         path = os.path.join(d, "user_models.json")
+        if os.path.isdir(d) and not os.access(d, os.R_OK | os.X_OK):
+            unreadable.append(d)  # e.g. /var/lib/lemonade, owned by the Linux service
+            continue
         if not os.path.isfile(path):
             continue
         with open(path, encoding="utf-8") as f:
@@ -311,6 +332,10 @@ def add_cloud_provider(name, provider, override):
         print(f"{YELLOW}Restart Lemonade Server{RESET} so it reloads the entry, then check it with:\n"
               f"  python lemonade_router.py ask {name} \"Say hi in three words\" --max-tokens 300")
         return
+    if unreadable:
+        sys.exit(f"{YELLOW}{name} is registered, but {', '.join(unreadable)} is only readable by the "
+                 f"Lemonade service.{RESET} Run the same command with sudo:\n"
+                 f"  sudo {shlex.join([os.path.basename(sys.executable)] + sys.argv)}")
     sys.exit(f"{RED}Could not find {bare} in any user_models.json{RESET} (looked in: "
              f"{', '.join(config_dirs(override))}). Pass --config-dir.")
 
@@ -320,7 +345,7 @@ def cmd_twin(a):
     src, _ = call("GET", f"/models/{a.source}")
     if src.get("recipe") == "cloud" and not a.allow_cloud:
         sys.exit(f"{RED}{a.source} is a cloud model.{RESET} Providers that report prices need no twin; "
-                 "for one that does not (such as Fireworks), add --allow-cloud.")
+                 "for one that does not (such as AMD Token Lab), add --allow-cloud.")
     checkpoints = src.get("checkpoints") or {"main": src.get("checkpoint")}
     body = {"model_name": a.name, "checkpoints": checkpoints, "recipe": src["recipe"],
             "labels": [l for l in src.get("labels", []) if l not in ("custom", "hot", "cloud")]}
@@ -334,6 +359,12 @@ def cmd_twin(a):
         body["cost_output_per_million"] = a.output
     if a.latency is not None:
         body["latency_ms_hint"] = a.latency
+    if a.no_think:
+        if src.get("recipe") != "llamacpp":
+            sys.exit(f"{RED}--no-think only applies to llamacpp models{RESET} ({a.source} uses {src.get('recipe')}).")
+        # Saved with the model, so the twin answers without reasoning for every client,
+        # including agents that do not send enable_thinking=false themselves.
+        body["recipe_options"] = {"llamacpp_args": "--chat-template-kwargs '{\"enable_thinking\": false}'"}
     call("POST", "/pull", body)
     if src.get("recipe") == "cloud":
         add_cloud_provider(a.name, body["cloud_provider"], a.config_dir)
@@ -344,7 +375,7 @@ def cmd_twin(a):
              if after.get(k) is not None}
     print(f"{GREEN}Registered{RESET} {a.name} (files of {a.source}) "
           f"cost={json.dumps(shown) if shown else '(none)'}"
-          )
+          f"{' thinking=off' if a.no_think else ''}")
 
 
 def cmd_decide(a):
@@ -391,6 +422,7 @@ def main():
     k.add_argument("--max-tokens", type=int, default=512)
     k.add_argument("--chars", type=int, default=300, help="answer characters to print")
     k.add_argument("-q", "--quiet", action="store_true", help="hide the per-condition trace")
+    k.add_argument("--think", action="store_true", help="let reasoning models think (off by default)")
     k.set_defaults(fn=cmd_ask)
 
     s = sub.add_parser("suite", help="run a prompt suite and report routing + cost")
@@ -403,6 +435,7 @@ def main():
     s.add_argument("--price", nargs="*", help="per-model rates MODEL=IN,OUT ($/1M tokens)")
     s.add_argument("--max-tokens", type=int, default=400)
     s.add_argument("--out", help="write per-request details to a JSON file")
+    s.add_argument("--think", action="store_true", help="let reasoning models think (off by default)")
     s.set_defaults(fn=cmd_suite)
 
     t = sub.add_parser("twin", help="register a priced user.* copy of a local model")
@@ -412,6 +445,8 @@ def main():
     t.add_argument("--input", type=float, help="$ per 1M input tokens")
     t.add_argument("--output", type=float, help="$ per 1M output tokens")
     t.add_argument("--latency", type=float, help="latency hint in ms (reported only)")
+    t.add_argument("--no-think", action="store_true",
+                   help="save the twin with reasoning turned off (llamacpp models such as Qwen3.5)")
     t.add_argument("--allow-cloud", action="store_true",
                    help="price a cloud model whose provider reports no prices (edits user_models.json)")
     t.add_argument("--config-dir", help="Lemonade config folder holding user_models.json")

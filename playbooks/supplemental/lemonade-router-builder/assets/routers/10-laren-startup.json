@@ -5,14 +5,14 @@
   "components": [
     "user.Qwen3.5-9B-Local",
     "user.Qwen3.5-2B-Local",
-    "user.Kimi-K3-Cloud",
+    "user.DeepSeek-Flash-Cloud",
     "d3-lite-FLM"
   ],
   "routing": {
     "candidates": [
       "user.Qwen3.5-9B-Local",
       "user.Qwen3.5-2B-Local",
-      "user.Kimi-K3-Cloud"
+      "user.DeepSeek-Flash-Cloud"
     ],
     "default_model": "user.Qwen3.5-9B-Local",
     "classifiers": [
@@ -175,7 +175,7 @@
         "match": {
           "any": [
             {
-              "min_turns": 8
+              "min_turns": 16
             },
             {
               "metadata": {
@@ -185,7 +185,7 @@
             }
           ]
         },
-        "route_to": "user.Kimi-K3-Cloud",
+        "route_to": "user.DeepSeek-Flash-Cloud",
         "outputs": {
           "reason": "long-or-stalled"
         }
@@ -211,7 +211,7 @@
             }
           ]
         },
-        "route_to": "user.Kimi-K3-Cloud",
+        "route_to": "user.DeepSeek-Flash-Cloud",
         "outputs": {
           "reason": "deep-work"
         }
